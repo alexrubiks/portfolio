@@ -44,7 +44,7 @@
 <body>
 <main>
   <h1>Compétitions WCA du weekend</h1>
-  <p class="sub">Compétitions du monde entier comptant au moins un compétiteur inscrit du pays choisi.</p>
+  <p class="sub">Compétitions du monde entier, du mercredi précédent au mercredi suivant le samedi choisi, comptant au moins un compétiteur inscrit du pays choisi.</p>
 
   <div class="controls">
     <label>Samedi du weekend
@@ -71,6 +71,8 @@
 const API = "https://www.worldcubeassociation.org/api/v0";
 const SITE = "https://www.worldcubeassociation.org/competitions";
 const CONCURRENCY = 6;
+// Fenêtre autour du samedi choisi : mercredi d'avant (-3) → mercredi d'après (+4)
+const DAYS_BEFORE = 3, DAYS_AFTER = 4;
 const COUNTRIES = ["FR","BE","CH","LU","DE","ES","IT","PT","GB","IE","NL","AT","PL","CZ","SE","NO","DK","FI",
   "US","CA","MX","BR","AR","CO","CL","AU","NZ","JP","KR","CN","TW","IN","ID","PH","MY","SG","TH","VN","MA","DZ","TN","ZA","TR","IL","UA","RO","GR","HU"];
 
@@ -104,16 +106,18 @@ async function getJson(url, retries = 4) {
   }
 }
 
-async function listCompetitions(sat, sun) {
+async function listCompetitions(sat) {
+  const from = addDays(sat, -DAYS_BEFORE), to = addDays(sat, DAYS_AFTER);
   const all = [];
   for (let page = 1; ; page++) {
-    const q = new URLSearchParams({ start: fmt(addDays(sat, -4)), end: fmt(sun), page });
+    // marge large à la requête (début avant jeudi, fin après lundi), filtre exact ensuite
+    const q = new URLSearchParams({ start: fmt(addDays(from, -4)), end: fmt(addDays(to, 1)), page });
     const batch = await getJson(`${API}/competitions?${q}`);
     if (!batch.length) break;
     all.push(...batch);
   }
-  // marge de 4 jours à la requête, puis on ne garde que ce qui chevauche le weekend
-  return all.filter(c => c.start_date <= fmt(sun) && c.end_date >= fmt(sat));
+  // on garde toute compétition qui touche la fenêtre jeudi → lundi, même d'un seul jour
+  return all.filter(c => c.start_date <= fmt(to) && c.end_date >= fmt(from));
 }
 
 async function competitorsOf(comp, country) {
@@ -168,13 +172,13 @@ async function search() {
   const val = $("saturday").value;
   if (!val) return setStatus("Choisis une date.", true);
   const country = $("country").value;
-  const sat = new Date(val + "T00:00:00Z"), sun = addDays(sat, 1);
+  const sat = new Date(val + "T00:00:00Z");
 
   $("go").disabled = true; $("toolbar").hidden = true; $("results").replaceChildren();
   const bar = $("bar"); bar.hidden = false; bar.value = 0; bar.max = 1;
   try {
     setStatus("Récupération de la liste des compétitions…");
-    const comps = await listCompetitions(sat, sun);
+    const comps = await listCompetitions(sat);
     bar.max = Math.max(comps.length, 1);
     setStatus(`${comps.length} compétitions trouvées, analyse des inscrits…`);
 
